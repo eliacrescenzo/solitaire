@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Solitaire Coach",
+  "short_name": "Solitaire",
+  "description": "Klassisches Solitaire-Brettspiel mit Lern-Coach",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e8edeb",
+  "theme_color": "#17453f",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
