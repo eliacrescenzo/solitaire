@@ -10,6 +10,9 @@ export interface StartInfo { readonly id: string; readonly name: string; readonl
 /** Entscheidung samt der Stellung, in der sie getroffen wurde (nötig auch für zurückgenommene Züge). */
 export interface LoggedDecision extends Decision { readonly lo: number; readonly hi: number }
 
+/** Gesetzt, wenn die Partie im Wettkampf gespielt wird: ohne Hilfe, mit Uhr. */
+export interface ContestInfo { readonly attemptId: string; readonly player: string; readonly mode: 'daily' | 'classic'; readonly startedAt: number }
+
 export interface SessionData {
   id: string;
   start: { id: string; name: string; lo: number; hi: number };
@@ -18,6 +21,7 @@ export interface SessionData {
   shown: string[];
   undos: number;
   hints: number;
+  contest?: ContestInfo | undefined;
 }
 
 const showKey = (p: Position, move: number) => `${p.lo},${p.hi}:${move}`;
@@ -31,12 +35,14 @@ export class Session {
   private readonly shown: Set<string>;
   undos: number;
   hints: number;
+  readonly contest: ContestInfo | null;
 
-  constructor(start: StartInfo, id: string, data?: SessionData) {
+  constructor(start: StartInfo, id: string, data?: Partial<SessionData>) {
+    this.contest = data?.contest ?? null;
     this.start = start;
     this.id = id;
     this.game = new Game(start.position, data?.moves);
-    this.decisions = data?.decisions.map((d) => ({ ...d })) ?? [];
+    this.decisions = data?.decisions?.map((d) => ({ ...d })) ?? [];
     this.shown = new Set(data?.shown);
     this.undos = data?.undos ?? 0;
     this.hints = data?.hints ?? 0;
@@ -51,6 +57,7 @@ export class Session {
     return {
       id: this.id, start: { id, name, ...position }, moves: [...this.game.moveIds], decisions: this.decisions,
       shown: [...this.shown], undos: this.undos, hints: this.hints,
+      ...(this.contest ? { contest: this.contest } : {}),
     };
   }
 

@@ -1,5 +1,5 @@
 import { pegCount, type Position } from '../game/board.ts';
-import { MOVES, applyMove, legalMoves } from '../game/moves.ts';
+import { MOVES, applyMove, countSweeps, legalMoves } from '../game/moves.ts';
 import { analyzePosition, isGoal } from './analyze.ts';
 import type { Oracle, SolveOptions } from './solver.ts';
 
@@ -12,10 +12,6 @@ export interface SolutionPath {
   readonly ease: number;
   /** Stellen, an denen nur ein einziger von mehreren Zügen richtig ist. */
   readonly forced: number;
-}
-
-export function countSweeps(moves: readonly number[]): number {
-  return moves.reduce((n, id, i) => n + (i > 0 && MOVES[moves[i - 1]!]!.to === MOVES[id]!.from ? 0 : 1), 0);
 }
 
 function measure(oracle: Oracle, start: Position, kind: SolutionPath['kind'], moves: number[]): SolutionPath {

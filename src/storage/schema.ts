@@ -27,6 +27,8 @@ export function parseSession(raw: unknown): SessionData | null {
   if (typeof raw.id !== 'string' || typeof start.id !== 'string' || typeof start.name !== 'string' || !isInt(start.lo) || !isInt(start.hi)) return null;
   if (!Array.isArray(raw.moves) || !Array.isArray(raw.decisions) || !raw.decisions.every(isDecision) || !Array.isArray(raw.shown)) return null;
   if (!isInt(raw.undos) || !isInt(raw.hints)) return null;
+  const c = raw.contest;
+  if (c !== undefined && !(isObject(c) && typeof c.attemptId === 'string' && typeof c.player === 'string' && (c.mode === 'daily' || c.mode === 'classic') && typeof c.startedAt === 'number')) return null;
   try { new Game({ lo: start.lo, hi: start.hi }, raw.moves as number[]); } catch { return null; }
   return raw as unknown as SessionData;
 }

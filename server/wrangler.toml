@@ -1,0 +1,17 @@
+name = "steckhalma-wettkampf"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+send_metrics = false
+workers_dev = true
+preview_urls = false
+
+[vars]
+ORIGINS = "https://eliacrescenzo.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wettkampf"
+database_id = "cdd51899-c932-43a4-86c8-c06d9dd1d1fa"
+
+[triggers]
+crons = ["17 3 * * *"]

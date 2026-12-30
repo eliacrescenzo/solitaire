@@ -57,3 +57,8 @@ export function applyMove(p: Position, move: Move): Position {
 export function moveName(move: Move): string {
   return `${cellName(move.from)} → ${cellName(move.to)}`;
 }
+
+/** Zugfolgen: Springt derselbe Stein mehrmals hintereinander, zählt das als eine. */
+export function countSweeps(moves: readonly number[]): number {
+  return moves.reduce((n, id, i) => n + (i > 0 && MOVES[moves[i - 1]!]!.to === MOVES[id]!.from ? 0 : 1), 0);
+}

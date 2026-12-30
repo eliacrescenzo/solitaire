@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CELLS, CLASSIC_START, GOAL, fromCells, pegCells, pegCount, type Position } from '../src/game/board.ts';
 import { Game } from '../src/game/game.ts';
-import { MOVES, applyMove, legalMoves } from '../src/game/moves.ts';
+import { MOVES, applyMove, countSweeps, legalMoves } from '../src/game/moves.ts';
 import { STARTS } from '../src/game/starts.ts';
 import { analyzePosition, fewestPegs } from '../src/solver/analyze.ts';
 import { Atlas, encodeAtlas } from '../src/solver/atlas.ts';
-import { countSweeps, findSolutions } from '../src/solver/solutions.ts';
+import { findSolutions } from '../src/solver/solutions.ts';
 import { KeySet, Oracle, PAGODAS, Solver, pagodaCells, provenDead } from '../src/solver/solver.ts';
 import { canonKey, hiOfKey, inCenterClass, mapCell } from '../src/solver/symmetry.ts';
 import { atlasOracle, board, loadAtlas, mv, random, randomPosition } from './helpers.ts';

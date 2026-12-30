@@ -10,6 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "atlas": "node scripts/build-atlas.ts",
+    "pool": "node scripts/build-pool.ts",
+    "server": "npm --prefix server run dev",
     "icons": "node scripts/build-icons.ts"
   },
   "devDependencies": {

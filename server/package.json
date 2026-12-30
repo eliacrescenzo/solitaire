@@ -1,0 +1,14 @@
+{
+  "name": "steckhalma-wettkampf",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "login": "wrangler login --scopes account:read user:read workers:write workers_scripts:write d1:write",
+    "whoami": "wrangler whoami",
+    "dev": "wrangler d1 migrations apply wettkampf --local && wrangler dev --port 8787",
+    "deploy": "wrangler d1 migrations apply wettkampf --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

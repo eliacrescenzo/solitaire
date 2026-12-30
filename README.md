@@ -52,3 +52,12 @@ Verglichen wurden lösbare und unlösbare Züge in 4.202 Stellungen. Mittlerer U
 | Steine, die in die Mitte können | +0,11 | +0,16 | +0,29 |
 
 Die Themen erklären, was an einem Zug auffällt. Das Urteil selbst kommt immer aus der Berechnung.
+
+## Wettkampf (Online-Modus)
+
+- `src/contest/score.ts`: Wertung. App und Server benutzen denselben Code; der Server spielt jede Partie nach.
+- `src/contest/client.ts`: Verbindung zum Server, reicht Partien nach einem Funkloch nach.
+- `server/`: kleiner Server für Cloudflare Workers mit D1-Datenbank. `server/src/pool.ts` enthält 1.500 lösbare Tagesaufgaben (`npm run pool`).
+- Lokal testen: einmal `npm --prefix server install`, dann `npm run server` und in einem zweiten Fenster `npm run dev`. Der Server braucht eine Datei `server/.dev.vars` mit `SECRET=` und mindestens 16 zufälligen Zeichen.
+- Die Serveradresse steht in `.env.production` (veröffentlichte App) und `.env.development` (lokal). Fehlt sie, erscheint der Bereich „Wettkampf“ nicht.
+- Server aktualisieren: `npm --prefix server run deploy`. Der Schlüssel `SECRET` liegt bei Cloudflare; ändert man ihn, gelten alle PINs nicht mehr.

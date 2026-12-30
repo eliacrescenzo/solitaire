@@ -43,6 +43,7 @@ const ICONS: Record<string, string> = {
   route: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 17h7a3.5 3.5 0 0 0 0-7H9a3 3 0 0 1 0-6h5',
   board: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z',
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM20 20l-4.8-4.8',
+  trophy: 'M8 4h8v5a4 4 0 0 1-8 0ZM8 5H4.5c0 3 1 5 3.8 5M16 5h3.5c0 3-1 5-3.8 5M12 13v4M8.5 20h7M12 17v3',
   chart: 'M4 19h16M6 15l4-5 4 3 5-7',
   close: 'M6 6l12 12M18 6 6 18',
   prev: 'M15 5l-7 7 7 7',

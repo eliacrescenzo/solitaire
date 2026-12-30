@@ -224,3 +224,21 @@ tr.open td { border-bottom: 0; }
 .chart-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
 .table-wrap .mini-wrap { max-width: 230px; margin: 0 auto 8px; }
 .page .modes { margin-top: 6px; }
+
+/* ---------- Wettkampf ---------- */
+.contest .modes, .contest .corner-btn { display: none; }
+.corner .live { display: none; }
+.contest .corner .live { display: contents; }
+.field { display: block; font-weight: 600; margin-bottom: 12px; }
+.field input { display: block; width: 100%; margin-top: 4px; min-height: 46px; padding: 8px 12px; font: inherit; font-weight: 400; color: inherit; background: var(--bg); border: 1px solid var(--muted); border-radius: 10px; }
+.form-error { color: var(--bad); font-weight: 600; }
+.form-error:empty { display: none; }
+.link-row { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; }
+.ranking { margin-top: 8px; font-size: 15px; }
+.ranking td, .ranking th { vertical-align: middle; padding-right: 10px; white-space: nowrap; }
+.ranking .who { width: 99%; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.ranking .me td { background: var(--good-bg); }
+.place { display: inline-grid; place-items: center; min-width: 26px; height: 26px; border-radius: 50%; font-weight: 700; }
+.p1 { background: #ffc531; color: #33250a; } .p2 { background: #cfd6d8; color: #20292b; } .p3 { background: #d99a62; color: #2e1a08; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[hidden] { display: none !important; }
