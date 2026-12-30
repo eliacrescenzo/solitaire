@@ -66,7 +66,7 @@ export class ContestClient {
   board(kind: BoardKind): Promise<Board> { return this.call('GET', `/board?kind=${kind}`); }
   start(mode: ContestMode): Promise<Attempt> { return this.call('POST', '/attempts', { mode }); }
 
-  /** Meldet den Zwischenstand der Tagesaufgabe. Klappt es nicht, holt der nächste Zug das nach. */
+  /** Meldet den Zwischenstand. Klappt es nicht, holt der nächste Zug das nach. */
   progress(id: string, moves: readonly number[]): void { this.call('POST', `/attempts/${id}/moves`, { moves }).catch(() => undefined); }
 
   private pending(): Pending[] { return this.storage.read('pending', parsePending) ?? []; }

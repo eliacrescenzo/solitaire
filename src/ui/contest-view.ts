@@ -1,5 +1,5 @@
 import { ContestError, type ContestClient } from '../contest/client.ts';
-import type { Board, BoardKind, ContestMode, GameRow, PointsRow, Profile } from '../contest/types.ts';
+import type { Board, BoardKind, ContestMode, GameRow, PointsRow } from '../contest/types.ts';
 import { confirmSheet, h, openSheet } from './dom.ts';
 
 export interface ContestActions {
@@ -30,13 +30,15 @@ export function contestView(client: ContestClient, act: ContestActions): HTMLEle
 function openContestRules(): void {
   openSheet('So funktioniert der Wettkampf', () => [
     h('p', null, 'Im Wettkampf spielst du ohne Coach, ohne Lösungen und ohne Zurücknehmen.'),
-    h('p', null, h('b', null, 'Tagesaufgabe: '), 'Alle bekommen dieselbe lösbare Stellung. Du hast einen Versuch. Um Mitternacht kommt die nächste.'),
-    h('p', null, h('b', null, 'Klassisches Brett: '), 'Beliebig viele Versuche, dein bestes Ergebnis zählt.'),
+    h('p', null, h('b', null, 'Tagesaufgabe: '), 'Alle bekommen dieselbe lösbare Stellung. Um Mitternacht kommt die nächste.'),
+    h('p', null, h('b', null, 'Klassisches Brett: '), 'Das volle Brett mit 32 Steinen, jeden Tag dasselbe.'),
+    h('p', null, 'Beides kannst du einmal am Tag spielen. Was du spielst, zählt. Üben kannst du außerhalb des Wettkampfs, so oft du willst.'),
     h('h3', { style: 'margin-top:16px' }, 'Wer steht vorn?'),
     h('ol', { class: 'rules' }, h('li', null, 'Wer weniger Steine übrig hat.'), h('li', null, 'Bei einem Stein: wer ihn in der Mitte hat.'),
       h('li', null, 'Wer weniger Zugfolgen braucht. Springt derselbe Stein mehrmals hintereinander, zählt das als eine.'), h('li', null, 'Wer schneller war. Die Uhr läuft ab dem Start, auch wenn du die App schließt.')),
-    h('h3', { style: 'margin-top:16px' }, 'Punkte der Tagesaufgabe'),
+    h('h3', { style: 'margin-top:16px' }, 'Punkte je Runde'),
     h('p', null, 'Ein Stein in der Mitte 100, ein Stein woanders 80, zwei Steine 60, drei 45, vier 30, fünf 20, sechs 10, mehr 5.'),
+    h('p', null, 'Das gilt für beide Wettkämpfe. Pro Tag sind also bis zu 200 Punkte möglich.'),
   ]);
 }
 
@@ -68,35 +70,39 @@ function loginPart(client: ContestClient, act: ContestActions): HTMLElement {
     h('button', { class: 'link', onclick: openContestRules }, 'So funktioniert der Wettkampf'));
 }
 
+const MODES: readonly { mode: ContestMode; title: string; open: string; done: string }[] = [
+  { mode: 'daily', title: 'Tagesaufgabe', open: 'Heute noch offen. Alle spielen dieselbe Stellung.', done: 'Für heute erledigt. Um Mitternacht kommt die nächste.' },
+  { mode: 'classic', title: 'Klassisches Brett', open: 'Heute noch offen. Das volle Brett mit 32 Steinen.', done: 'Für heute erledigt. Ab Mitternacht hast du wieder einen Versuch.' },
+];
+
 function playerPart(client: ContestClient, act: ContestActions): HTMLElement {
-  const daily = h('div', { class: 'card' }, h('h3', null, 'Tagesaufgabe'), h('p', { class: 'muted' }, 'Wird geladen …'));
+  const cards = MODES.map(({ title }) => h('div', { class: 'card' }, h('h3', null, title), h('p', { class: 'muted' }, 'Wird geladen …')));
   const points = h('p', { class: 'muted' }, ' ');
   const error = h('p', { class: 'form-error', role: 'alert' });
-  const running = act.running();
-  const start = (mode: ContestMode) => act.start(mode).catch((e) => { error.textContent = message(e); if (!client.login) act.reload(); });
-  const ask = (p: Profile) => (p.daily === 'running' ? void start('daily')
-    : confirmSheet('Tagesaufgabe starten?', 'Du hast genau einen Versuch. Die Uhr läuft ab dem Start, und du kannst keinen Zug zurücknehmen.', 'Los geht’s', () => void start('daily')));
-
+  const start = (mode: ContestMode) => void act.start(mode).catch((e) => { error.textContent = message(e); if (!client.login) act.reload(); });
   const late = client.hasPending;
+
   client.flush().then(() => client.profile()).then((p) => {
     // Gerade nachgereicht: Die Rangliste darunter ist schon veraltet.
     if (late && !client.hasPending) { act.reload(); return; }
     points.textContent = `${p.monthPoints} Punkte in diesem Monat`;
-    const button = running === 'daily' ? h('button', { class: 'btn primary', onclick: act.resume }, 'Weiterspielen')
-      : p.daily === 'done' ? null : h('button', { class: 'btn primary', onclick: () => ask(p) }, p.daily === 'running' ? 'Weiterspielen' : 'Tagesaufgabe starten');
-    daily.replaceChildren(h('h3', null, 'Tagesaufgabe'),
-      h('p', null, p.daily === 'done' ? 'Für heute erledigt. Um Mitternacht kommt die nächste.' : p.daily === 'running' ? 'Dein Versuch läuft, die Uhr auch.' : 'Heute noch offen. Alle spielen dieselbe Stellung.'),
-      ...(button ? [h('div', { class: 'row-btns' }, button)] : []));
+    MODES.forEach(({ mode, title, open, done }, i) => {
+      const here = act.running() === mode;
+      const state = here ? 'running' : p[mode];
+      const ask = () => confirmSheet(`${title} starten?`, 'Du hast heute genau einen Versuch. Die Uhr läuft ab dem Start, und du kannst keinen Zug zurücknehmen.', 'Los geht’s', () => start(mode));
+      const button = state === 'done' ? null : h('button', { class: 'btn primary', onclick: here ? act.resume : state === 'running' ? () => start(mode) : ask }, state === 'running' ? 'Weiterspielen' : `${title} starten`);
+      cards[i]!.replaceChildren(h('h3', null, title), h('p', null, state === 'done' ? done : state === 'running' ? 'Dein Versuch läuft, die Uhr auch.' : open),
+        ...(button ? [h('div', { class: 'row-btns' }, button)] : []));
+    });
     if (client.hasPending) error.textContent = 'Eine fertige Partie wartet noch auf das Absenden.';
   }).catch((e) => {
     if (!client.login) { act.reload(); return; }
-    daily.replaceChildren(h('h3', null, 'Tagesaufgabe'), h('p', null, message(e)), h('div', { class: 'row-btns' }, h('button', { class: 'btn', onclick: act.reload }, 'Noch einmal versuchen')));
+    cards[1]!.remove();
+    cards[0]!.replaceChildren(h('h3', null, 'Keine Verbindung'), h('p', null, message(e)), h('div', { class: 'row-btns' }, h('button', { class: 'btn', onclick: act.reload }, 'Noch einmal versuchen')));
   });
 
   return h('section', null,
-    h('h2', null, client.login!.name), points, error, daily,
-    h('div', { class: 'card' }, h('h3', null, 'Klassisches Brett'), h('p', null, 'So oft du willst. Dein bestes Ergebnis zählt.'),
-      h('div', { class: 'row-btns' }, running === 'classic' ? h('button', { class: 'btn primary', onclick: act.resume }, 'Weiterspielen') : h('button', { class: 'btn', onclick: () => void start('classic') }, 'Versuch starten'))),
+    h('h2', null, client.login!.name), points, error, ...cards,
     h('div', { class: 'link-row' },
       h('button', { class: 'link', onclick: openContestRules }, 'Regeln'),
       h('button', { class: 'link', onclick: () => void client.logout().then(act.reload) }, 'Abmelden'),

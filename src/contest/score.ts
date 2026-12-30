@@ -17,7 +17,7 @@ export function scoreGame(start: Position, moves: readonly number[]): Score {
   return { pegs: game.pegs, center: game.pegs === 1 && hasPeg(game.position, CENTER), sweeps: countSweeps(moves) };
 }
 
-/** Punkte für die Tagesaufgabe. Hängen nur vom eigenen Ergebnis ab, nicht davon, wer noch mitspielt. */
+/** Punkte für eine Runde, egal ob Tagesaufgabe oder klassisches Brett. Hängen nur vom eigenen Ergebnis ab, nicht davon, wer noch mitspielt. */
 export function pointsFor(s: Pick<Score, 'pegs' | 'center'>): number {
   if (s.pegs === 1) return s.center ? 100 : 80;
   return [60, 45, 30, 20, 10][s.pegs - 2] ?? 5;

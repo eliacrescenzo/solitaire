@@ -13,13 +13,17 @@ import { board, loadAtlas, mv } from './helpers.ts';
 /** Echte SQL-Datenbank im Speicher, verpackt wie Cloudflare D1. */
 function testDb(): Database {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../server/migrations/0001_init.sql', import.meta.url), 'utf8'));
-  const wrap = (sql: string, args: (string | number | null)[] = []): Statement => ({
+  for (const f of ['0001_init', '0002_classic_points']) db.exec(readFileSync(new URL(`../server/migrations/${f}.sql`, import.meta.url), 'utf8'));
+  const wrap = (sql: string, args: (string | number | null)[] = []): Statement => {
+    // D1 bricht bei LIKE-Mustern über 50 Zeichen ab, das normale SQLite nicht.
+    if (/\bLIKE\b/i.test(sql)) throw new Error('LIKE ist in D1 begrenzt');
+    return {
     bind: (...v) => wrap(sql, v),
     first: async <T>() => (db.prepare(sql).get(...args) as T | undefined) ?? null,
     all: async <T>() => ({ results: db.prepare(sql).all(...args) as T[] }),
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
-  });
+  };
+  };
   return { prepare: (sql) => wrap(sql), batch: async (list) => { for (const s of list) await s.run(); } };
 }
 
@@ -182,7 +186,7 @@ describe('Wettkampf', () => {
     now += 13 * 3600_000;
     expect((await call('POST', `/attempts/${old.id}/finish`, { moves }, t1)).status).toBe(410);
   });
-  it('Klassik: beliebig viele Versuche, das beste Ergebnis zählt', async () => {
+  it('Klassik: ein Versuch pro Tag, in der Bestenliste steht das beste Ergebnis', async () => {
     const t = await join('Klassiker');
     const play = async (moves: (a: Attempt) => number[]) => {
       const a = (await call<Attempt>('POST', '/attempts', { mode: 'classic' }, t)).data;
@@ -190,10 +194,25 @@ describe('Wettkampf', () => {
       return (await call<Finished>('POST', `/attempts/${a.id}/finish`, { moves: moves(a) }, t)).data;
     };
     await play(solution);
+    expect((await call('POST', '/attempts', { mode: 'classic' }, t)).status).toBe(409);
+    now += 24 * 3600_000;
     await play((a) => finishGreedy(a, true));
     const rows = (await call<Board>('GET', '/board?kind=classic')).data.rows as GameRow[];
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ name: 'Klassiker', pegs: 1, center: true });
+  });
+  it('Klassik: ein begonnener Versuch wird fortgesetzt statt neu gestartet', async () => {
+    const t = await join('Pause');
+    const a = (await call<Attempt>('POST', '/attempts', { mode: 'classic' }, t)).data;
+    const moves = solution(a);
+    await call('POST', `/attempts/${a.id}/moves`, { moves: moves.slice(0, 5) }, t);
+    now += 60_000;
+    expect((await call<Attempt>('POST', '/attempts', { mode: 'classic' }, t)).data).toEqual({ ...a, elapsedMs: 60_000, moves: moves.slice(0, 5) });
+    expect((await call<Profile>('GET', '/me', undefined, t)).data).toMatchObject({ classic: 'running', daily: 'open' });
+    // Auch fast fertige, lange Partien lassen sich speichern und beenden.
+    expect((await call('POST', `/attempts/${a.id}/moves`, { moves: moves.slice(0, 30) }, t)).status).toBe(200);
+    expect((await call('POST', `/attempts/${a.id}/finish`, { moves: [...moves.slice(0, 5)].reverse() }, t)).status).toBe(422);
+    expect((await call<Finished>('POST', `/attempts/${a.id}/finish`, { moves }, t)).data).toMatchObject({ pegs: 1, points: 100 });
   });
   it('sammelt Punkte über Tage; der laufende Monat zählt getrennt von der Gesamtwertung', async () => {
     const [t1, t2] = [await join('Fleiss'), await join('Selten')];
@@ -210,6 +229,35 @@ describe('Wettkampf', () => {
     const get = async (k: string) => ((await call<Board>('GET', `/board?kind=${k}`)).data.rows as PointsRow[]).map((r) => [r.name, r.points, r.days, r.wins]);
     expect(await get('total')).toEqual([['Fleiss', jan + feb, 2, 2], ['Selten', other, 1, 0]]);
     expect(await get('month')).toEqual([['Fleiss', feb, 1, 1], ['Selten', other, 1, 0]]);
+  });
+});
+
+describe('Punkte für normale Runden', () => {
+  it('zählen zusätzlich zur Tagesaufgabe', async () => {
+    const t = await join('Sammler');
+    const play = async (mode: string, moves: (a: Attempt) => number[]) => {
+      const a = (await call<Attempt>('POST', '/attempts', { mode }, t)).data;
+      return (await call<Finished>('POST', `/attempts/${a.id}/finish`, { moves: moves(a) }, t)).data;
+    };
+    expect((await play('classic', solution)).points).toBe(100);
+    expect((await call<Profile>('GET', '/me', undefined, t)).data).toMatchObject({ monthPoints: 100, classic: 'done', daily: 'open' });
+    await play('daily', solution);
+    now += 24 * 3600_000;
+    const low = await play('classic', finishGreedy);
+    expect(low.points).toBe(pointsFor(low));
+    const rows = (await call<Board>('GET', '/board?kind=total')).data.rows;
+    expect(rows).toEqual([{ rank: 1, name: 'Sammler', points: 200 + low.points, days: 2, wins: 1 }]);
+    expect((await call<Profile>('GET', '/me', undefined, t)).data).toMatchObject({ monthPoints: 200 + low.points, classic: 'done', daily: 'open' });
+  });
+  it('rechnet schon gespielte Runden nach derselben Tabelle um', async () => {
+    const db = new DatabaseSync(':memory:');
+    const sql = (f: string) => readFileSync(new URL(`../server/migrations/${f}.sql`, import.meta.url), 'utf8');
+    db.exec(sql('0001_init'));
+    db.exec("INSERT INTO players VALUES ('p', 'P', 'p', '', '', 0)");
+    const cases = [[1, 1], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [12, 0]] as const;
+    cases.forEach(([pegs, center], i) => db.prepare("INSERT INTO attempts (id, player_id, mode, day, lo, hi, started_at, finished_at, pegs, center, points) VALUES (?, 'p', 'classic', '2026-12-30', 0, 0, 0, 1, ?, ?, 0)").run(String(i), pegs, center));
+    db.exec(sql('0002_classic_points'));
+    expect(db.prepare('SELECT points FROM attempts ORDER BY rowid').all().map((r) => r.points)).toEqual(cases.map(([pegs, c]) => pointsFor({ pegs, center: c === 1 })));
   });
 });
 

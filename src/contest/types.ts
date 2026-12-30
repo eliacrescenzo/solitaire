@@ -12,14 +12,17 @@ export interface Attempt {
   readonly hi: number;
   /** Seit dem Start vergangene Zeit laut Server. */
   readonly elapsedMs: number;
-  /** Schon gespielte Züge der Tagesaufgabe. Sie gelten auch auf einem anderen Gerät. */
+  /** Schon gespielte Züge. Sie gelten auch auf einem anderen Gerät. */
   readonly moves: readonly number[];
 }
 export interface Finished extends Score { readonly ms: number; readonly points: number; readonly rank: number; readonly players: number }
+export type AttemptState = 'open' | 'running' | 'done';
 export interface Profile {
   readonly name: string;
   readonly day: string;
-  readonly daily: 'open' | 'running' | 'done';
+  /** Stand der beiden heutigen Versuche. */
+  readonly daily: AttemptState;
+  readonly classic: AttemptState;
   readonly monthPoints: number;
 }
 export interface GameRow extends Score { readonly rank: number; readonly name: string; readonly ms: number }

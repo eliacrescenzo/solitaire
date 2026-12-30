@@ -59,7 +59,6 @@ export class App {
   private readonly panel = h('section', { class: 'panel', 'aria-live': 'polite', 'aria-label': 'Coach' });
   private readonly practiceActions = h('div', { class: 'actions' });
   private readonly contestActions = h('div', { class: 'actions' });
-  private readonly retryBtn = h('button', { onclick: () => this.retryClassic() }, 'Neuer Versuch');
   /** Ergebnis der zuletzt beendeten Wettkampf-Partie. */
   private contestResult: { id: string; result?: Finished; problem?: string } | null = null;
   private readonly modeBtns = new Map<CoachMode, HTMLButtonElement>();
@@ -89,7 +88,7 @@ export class App {
       h('button', { onclick: () => this.compare() }, icon('list'), 'Züge'),
       h('button', { onclick: () => this.solutions() }, icon('route'), 'Lösung'));
     this.contestActions.append(
-      h('button', { onclick: () => this.leaveContest() }, 'Zur Übung'), this.retryBtn,
+      h('button', { onclick: () => this.leaveContest() }, 'Zur Übung'),
       h('button', { onclick: () => this.showTab('contest') }, 'Rangliste'));
     setInterval(() => this.tick(), 500);
     window.addEventListener('online', () => void this.contest?.flush());
@@ -189,12 +188,6 @@ export class App {
     if (session.game.isOver) void this.submitContest(session);
   }
 
-  private retryClassic(): void {
-    const go = () => void this.startContest('classic').catch((e) => this.show(h('p', null, message(e))));
-    if (this.session.game.isOver || this.session.game.moveCount === 0) go();
-    else confirmSheet('Neuen Versuch starten?', 'Der laufende Versuch wird verworfen und zählt nicht.', 'Neu starten', go);
-  }
-
   /** Zurück zur Übungspartie. Eine laufende Wettkampf-Partie bleibt gespeichert, ihre Uhr läuft weiter. */
   private leaveContest(): void { this.enter(this.savedGame()); }
 
@@ -218,7 +211,7 @@ export class App {
     const { result, problem } = this.contestResult ?? {};
     const { pegs, status } = session.game;
     this.show(h('div', { class: 'panel-title' }, status === 'won' ? 'Perfekt: ein Stein in der Mitte' : `${pegs} ${pegs === 1 ? 'Stein' : 'Steine'} übrig`),
-      result ? h('p', null, `${session.contest!.mode === 'daily' ? `${result.points} Punkte. ` : ''}${result.sweeps} Zugfolgen in ${clock(result.ms)}. Du stehst auf Platz ${result.rank} von ${result.players}.`)
+      result ? h('p', null, `${result.points} Punkte. ${result.sweeps} Zugfolgen in ${clock(result.ms)}. Du stehst auf Platz ${result.rank} von ${result.players}.`)
         : h('p', null, problem ?? (this.contestResult ? 'Ergebnis wird gesendet …' : 'Diese Partie ist beendet.')),
       h('div', { class: 'row-btns' }, h('button', { class: 'btn primary compact', onclick: () => this.showTab('contest') }, 'Rangliste'), h('button', { class: 'btn compact', onclick: () => this.showTab('analysis') }, 'Analyse')));
   }
@@ -249,7 +242,7 @@ export class App {
     this.refresh();
     const { contest, game } = this.session;
     if (contest && game.isOver) void this.submitContest(this.session);
-    else if (contest?.mode === 'daily') this.contest?.progress(contest.attemptId, game.moveIds);
+    else if (contest) this.contest?.progress(contest.attemptId, game.moveIds);
   }
 
   private undo(): void {
@@ -321,7 +314,6 @@ export class App {
     this.gameView.classList.toggle('contest', contest !== null);
     this.practiceActions.hidden = contest !== null;
     this.contestActions.hidden = contest === null;
-    this.retryBtn.hidden = contest?.mode !== 'classic';
     this.sweepNum.textContent = String(countSweeps(game.moveIds));
     this.tick();
     if (contest) this.showContest(this.session);

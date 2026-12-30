@@ -1,7 +1,7 @@
 import { CLASSIC_START, type Position } from '../../src/game/board.ts';
 import { Game } from '../../src/game/game.ts';
 import { RANK_ORDER, pointsFor, scoreGame, type Score } from '../../src/contest/score.ts';
-import { NAME_RULE, PIN_RULE, type Attempt, type Board, type BoardKind, type ContestMode, type Finished, type GameRow, type Login, type PointsRow, type Profile } from '../../src/contest/types.ts';
+import { NAME_RULE, PIN_RULE, type Attempt, type AttemptState, type Board, type BoardKind, type ContestMode, type Finished, type GameRow, type Login, type PointsRow, type Profile } from '../../src/contest/types.ts';
 import { POOL } from './pool.ts';
 
 /** Der benötigte Ausschnitt der Cloudflare-D1-Datenbank. */
@@ -133,15 +133,12 @@ async function startAttempt(req: Request, env: Env, now: number): Promise<Attemp
   await throttle(env, `start:${player.id}`, 60, HOUR, now);
   const day = dayOf(now);
   const p = mode === 'daily' ? await dailyPosition(env, day) : CLASSIC_START;
-  if (mode === 'classic') await env.DB.prepare("DELETE FROM attempts WHERE player_id = ? AND mode = 'classic' AND finished_at IS NULL").bind(player.id).run();
-  const id = randomHex(12);
-  await env.DB.prepare('INSERT INTO attempts (id, player_id, mode, day, lo, hi, started_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
-    .bind(id, player.id, mode, day, p.lo, p.hi, now).run();
-  // Bei der Tagesaufgabe gibt es nur einen Versuch: Ein laufender wird fortgesetzt, die Uhr läuft weiter.
-  const row = mode === 'classic'
-    ? { id, mode: mode as ContestMode, day, ...p, started_at: now, finished_at: null, moves: null }
-    : (await env.DB.prepare("SELECT * FROM attempts WHERE player_id = ? AND day = ? AND mode = 'daily'").bind(player.id, day).first<AttemptRow>())!;
-  if (row.finished_at !== null) throw new Refuse(409, 'Die Tagesaufgabe hast du heute schon gespielt. Morgen gibt es eine neue.');
+  // Je Spieler, Tag und Wettkampf gibt es einen Versuch. Ein laufender wird fortgesetzt, die Uhr läuft weiter.
+  await env.DB.prepare(`INSERT INTO attempts (id, player_id, mode, day, lo, hi, started_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+    WHERE NOT EXISTS (SELECT 1 FROM attempts WHERE player_id = ?2 AND mode = ?3 AND day = ?4) ON CONFLICT DO NOTHING`)
+    .bind(randomHex(12), player.id, mode, day, p.lo, p.hi, now).run();
+  const row = (await env.DB.prepare('SELECT * FROM attempts WHERE player_id = ? AND day = ? AND mode = ? ORDER BY finished_at IS NULL LIMIT 1').bind(player.id, day, mode).first<AttemptRow>())!;
+  if (row.finished_at !== null) throw new Refuse(409, mode === 'daily' ? 'Die Tagesaufgabe hast du heute schon gespielt. Morgen gibt es eine neue.' : 'Das klassische Brett hast du heute schon gespielt. Morgen hast du wieder einen Versuch.');
   return { id: row.id, mode: row.mode, day: row.day, lo: row.lo, hi: row.hi, elapsedMs: now - row.started_at, moves: row.moves ? row.moves.split(',').map(Number) : [] };
 }
 
@@ -152,12 +149,13 @@ function moveList(data: Record<string, unknown>): number[] {
 }
 
 /** Gespielte Züge dürfen nur ergänzt, nie geändert werden. So bleibt es auch nach dem Löschen der Browserdaten bei einem Versuch. */
-const EXTENDS = "finished_at IS NULL AND (moves IS NULL OR ?1 || ',' LIKE moves || ',%')";
+// Bewusst ohne LIKE: Cloudflare D1 erlaubt dort nur Muster bis 50 Zeichen, eine lange Partie hat mehr.
+const EXTENDS = "finished_at IS NULL AND (moves IS NULL OR substr(?1 || ',', 1, length(moves) + 1) = moves || ',')";
 
 async function saveProgress(req: Request, env: Env, id: string): Promise<object> {
   const player = await currentPlayer(req, env);
   const moves = moveList(await body(req));
-  const row = await env.DB.prepare("SELECT * FROM attempts WHERE id = ? AND player_id = ? AND mode = 'daily'").bind(id, player.id).first<AttemptRow>();
+  const row = await env.DB.prepare('SELECT * FROM attempts WHERE id = ? AND player_id = ?').bind(id, player.id).first<AttemptRow>();
   if (!row) throw new Refuse(404, 'Dieser Versuch gehört nicht zu dir.');
   try { new Game({ lo: row.lo, hi: row.hi }, moves); } catch { throw new Refuse(422, 'Unerlaubter Zug.'); }
   if (moves.length > 0) await env.DB.prepare(`UPDATE attempts SET moves = ?1 WHERE id = ?2 AND ${EXTENDS}`).bind(moves.join(','), id).run();
@@ -174,7 +172,7 @@ async function finishAttempt(req: Request, env: Env, id: string, now: number): P
   if (ms > MAX_ATTEMPT) throw new Refuse(410, 'Dieser Versuch ist nach zwölf Stunden abgelaufen.');
   let score: Score;
   try { score = scoreGame({ lo: row.lo, hi: row.hi }, moves); } catch { throw new Refuse(422, 'Die Partie ließ sich nicht nachspielen.'); }
-  const points = row.mode === 'daily' ? pointsFor(score) : 0;
+  const points = pointsFor(score);
   const done = await env.DB.prepare(`UPDATE attempts SET moves = ?1, finished_at = ?2, pegs = ?3, center = ?4, sweeps = ?5, ms = ?6, points = ?7 WHERE id = ?8 AND ${EXTENDS}`)
     .bind(moves.join(','), now, score.pegs, Number(score.center), score.sweeps, ms, points, id).run();
   if (done.meta.changes !== 1) throw new Refuse(409, 'In diesem Versuch wurden schon andere Züge gespielt.');
@@ -198,23 +196,34 @@ async function gameRows(env: Env, mode: ContestMode, day: string, limit: number)
   return results.map((r, i) => ({ ...r, center: r.center === 1, rank: i + 1 }));
 }
 
+/** Zählende Punkte je Spieler, Tag und Wettkampf. MAX nur für den 30.12.2026, als normale Runden noch unbegrenzt waren. */
+const DAY_POINTS = 'SELECT player_id, day, mode, MAX(points) AS points FROM attempts WHERE day >= ?1 AND finished_at IS NOT NULL GROUP BY player_id, day, mode';
+
 async function board(env: Env, kind: string | null, day: string): Promise<Board> {
   if (kind === 'daily' || kind === 'classic') return { kind, day, rows: await gameRows(env, kind, day, BOARD_SIZE) };
   if (kind !== 'month' && kind !== 'total') throw new Refuse(400, 'Unbekannte Rangliste.');
   const from = kind === 'month' ? `${day.slice(0, 7)}-01` : '0';
-  const { results } = await env.DB.prepare(`SELECT name, SUM(points) AS points, COUNT(*) AS days, SUM(place = 1 AND day < ?2) AS wins FROM (
-      SELECT p.id, p.name, a.points, a.day, ROW_NUMBER() OVER (PARTITION BY a.day ORDER BY ${RANK_ORDER}) AS place
-      FROM attempts a JOIN players p ON p.id = a.player_id WHERE a.mode = 'daily' AND a.day >= ?1 AND a.finished_at IS NOT NULL)
-    GROUP BY id ORDER BY points DESC, wins DESC, days ASC, name LIMIT ${BOARD_SIZE}`).bind(from, day).all<Omit<PointsRow, 'rank'>>();
+  const { results } = await env.DB.prepare(`WITH won AS (
+      SELECT player_id, COUNT(*) AS wins FROM (
+        SELECT player_id, ROW_NUMBER() OVER (PARTITION BY day ORDER BY ${RANK_ORDER}) AS place
+        FROM attempts WHERE mode = 'daily' AND day >= ?1 AND day < ?2 AND finished_at IS NOT NULL)
+      WHERE place = 1 GROUP BY player_id)
+    SELECT p.name, SUM(d.points) AS points, COUNT(DISTINCT d.day) AS days, COALESCE(MAX(w.wins), 0) AS wins
+    FROM (${DAY_POINTS}) d JOIN players p ON p.id = d.player_id LEFT JOIN won w ON w.player_id = d.player_id
+    GROUP BY d.player_id ORDER BY points DESC, wins DESC, days ASC, name LIMIT ${BOARD_SIZE}`).bind(from, day).all<Omit<PointsRow, 'rank'>>();
   return { kind: kind as BoardKind, day, rows: results.map((r, i) => ({ ...r, rank: i + 1 })) };
 }
 
 async function profile(req: Request, env: Env, now: number): Promise<Profile> {
   const player = await currentPlayer(req, env);
   const day = dayOf(now);
-  const today = await env.DB.prepare("SELECT finished_at FROM attempts WHERE player_id = ? AND day = ? AND mode = 'daily'").bind(player.id, day).first<{ finished_at: number | null }>();
-  const month = await env.DB.prepare("SELECT COALESCE(SUM(points), 0) AS n FROM attempts WHERE player_id = ? AND mode = 'daily' AND day >= ?").bind(player.id, `${day.slice(0, 7)}-01`).first<{ n: number }>();
-  return { name: player.name, day, daily: !today ? 'open' : today.finished_at === null ? 'running' : 'done', monthPoints: month?.n ?? 0 };
+  const today = (await env.DB.prepare('SELECT mode, MAX(finished_at) AS finished_at FROM attempts WHERE player_id = ? AND day = ? GROUP BY mode').bind(player.id, day).all<{ mode: ContestMode; finished_at: number | null }>()).results;
+  const state = (mode: ContestMode): AttemptState => {
+    const row = today.find((r) => r.mode === mode);
+    return !row ? 'open' : row.finished_at === null ? 'running' : 'done';
+  };
+  const month = await env.DB.prepare(`SELECT COALESCE(SUM(points), 0) AS n FROM (${DAY_POINTS}) WHERE player_id = ?2`).bind(`${day.slice(0, 7)}-01`, player.id).first<{ n: number }>();
+  return { name: player.name, day, daily: state('daily'), classic: state('classic'), monthPoints: month?.n ?? 0 };
 }
 
 async function route(req: Request, env: Env, now: number): Promise<unknown> {
